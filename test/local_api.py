@@ -12,6 +12,7 @@ from openapi_client.api.vnft_bank_api import VnftBankApi
 from openapi_client.models.fixed_request import FixedRequest
 from openapi_client.api.pnft_api import PnftApi
 from openapi_client.api.vnft_merchant_api import VnftMerchantApi
+from openapi_client.api.vgateway_api import VgatewayApi
 
 configuration = openapi_client.Configuration(host="http://localhost:9878")
 
@@ -22,6 +23,7 @@ vnft_api = VnftApi(openapi_client.ApiClient(configuration))
 vnft_bank_api = VnftBankApi(openapi_client.ApiClient(configuration))
 pnft_api = PnftApi(openapi_client.ApiClient(configuration))
 vnft_merchant_api = VnftMerchantApi(openapi_client.ApiClient(configuration))
+vgateway_api = VgatewayApi(openapi_client.ApiClient(configuration))
 
 config = dotenv_values()
 
@@ -37,6 +39,10 @@ vnft_address = config['vnft_address']
 vnft_bank_address = config['vnft_bank_address']
 pnft_address = config['pnft_address']
 vnft_merchant_address = config['vnft_merchant_address']
+
+token_address = config['token_address']
+wbtc_token_address = config['wbtc_token_address']
+vgateway_address = config['vgateway_address']
 
 def wait_transaction(transaction_hash):
     while True:

@@ -1,5 +1,5 @@
 from test.local_api import alice_address, vnft_merchant_address
-from test.token.test_token import issue_token, balance
+from test.vtoken.test_token import issue_token, balance
 from test.nft.register import registry_nft
 from test.nft.vnft import issue_vnft, vnft_owner_all
 from test.nft.merchant import sell_to_merchant, buy_from_merchant, registry_merchant

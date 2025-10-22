@@ -8,4 +8,3 @@ docker run --rm -v ${PWD}/generated:/local openapitools/openapi-generator-cli ge
 -o /local
 scp -r generated/openapi_client openapi_client
 rm -rf ./generated 
-
