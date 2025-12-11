@@ -1,65 +1,104 @@
-from typing import Union
-
 from fastapi import FastAPI
 import uvicorn
 
-from test.local_api import vgateway_api, vgateway_address
-from openapi_client.models.is_exists_request import IsExistsRequest
-from gemmerlib.wallet import GemmerWallet
+from dotenv import dotenv_values
+from bitcoinlib.services.services import Service
+from util import parse_op_return
+from py_vgraph.client import VGraphClient
+from py_vgraph.wallet import Wallet
+from py_vgraph.transaction import TransactionBuilder
+from py_vgraph.encoding import bytes_to_hex
+
+import time
 import json
-from test.local_api import wait_transaction, vgateway_api, vgateway_address, system_private_key, token_api, wbtc_token_address, alice_address
-from openapi_client.models.swaggerapi_swagger_page_deposit_request2 import SwaggerapiSwaggerPageDepositRequest2
-from openapi_client.models.balance_request import BalanceRequest
 
 app = FastAPI()
+
+config = dotenv_values()
+
+system_private_key = config['system_private_key']
+wbtc_token_address = config['wbtc_token_address']
+vgateway_address = config['vgateway_address']
 
 
 @app.get("/tx/{tx_id}")
 def get_tx(tx_id: str):
-    res = vgateway_api.post_is_exists_vgateway_is_exists_post(
-        IsExistsRequest(
-            contract_address=vgateway_address,
-            transaction_id=tx_id,
-        )
+    tcp_url = "localhost:9877"
+    tcp_client = VGraphClient.connect(tcp_url)
+    service = Service(network='signet', timeout=30, max_errors=5)
+
+    result = tcp_client.query_contract(
+        contract_address=vgateway_address,
+        function_name="is_exists",
+        params=[tx_id],
     )
-    if res['result'] != 'not found':
-        return res['result']
-    
-    _MNEMONIC = "correct horse battery staple"
-    wallet = GemmerWallet("bitcoin")
-    address = wallet.address(wallet.wifkey(_MNEMONIC))
-    target_address = '172v23ad1Tx79uv4T3ex1HoG62UMHGeodU'
+    if 'already exists' in result['result']:
+        return {"message": "Transaction already exists"}
 
-    tx_content = wallet.tx(tx_id)
-    print(json.dumps(tx_content, indent=4))
+    result = tcp_client.query_contract(
+        contract_address=vgateway_address,
+        function_name="get_current_address",
+        params=[],
+    )
+    # 解析 result 中的 JSON 字符串
+    result_data = json.loads(result['result'])
+    current_address = result_data['current_address']
 
-    vout = tx_content['result']['vout']
+    # 查询交易
+    tx_info = service.gettransaction(tx_id)
+
+    tx_info = tx_info.as_json()
+    tx_info = json.loads(tx_info)
+    print(f"tx_info: {tx_info['txid']}")
+
+    vout = tx_info['outputs']
     for out in vout:
-        if out['scriptPubKey']['address'] == target_address:
+        if out['script_type'] == 'nulldata':
+            from_address = parse_op_return(out['script'])
+            continue
+        if out['address'] == current_address:
             wbtc_amount = int(out['value'] * 100000000)
-            res = vgateway_api.post_deposit_vgateway_deposit_post(
-                SwaggerapiSwaggerPageDepositRequest2(
-                    contract_address=vgateway_address,
-                    transaction_id=tx_id,
-                    sender_address=alice_address,
-                    receiver_address='172v23ad1Tx79uv4T3ex1HoG62UMHGeodU',
-                    amount=wbtc_amount,
-                    fuel=100000000,
-                    privatekey=system_private_key,
-                )
-            )
-            print(res)
-            receipt = wait_transaction(res["transaction_hash"])
-            print(receipt)
+            continue
 
-    res = token_api.post_balance_token_balance_post(
-        BalanceRequest(
-            contract_address=wbtc_token_address,
-            address=alice_address
-        )
-    )
-    print(res)
-    return res
+    if from_address is None or wbtc_amount is None:
+        return {"message": "From address or WBTCAmount is None"}
+    print(f"txid: {tx_id}, from_address: {from_address}, current_address: {current_address}, wbtc_amount: {wbtc_amount}")
     
+    wallet = Wallet()
+    wallet.import_keypair(
+        "main",
+        system_private_key,
+    )
+    wallet.set_default_keypair("main")
+
+    builder = TransactionBuilder(sender=wallet.get_default_keypair().address())
+
+    transaction = builder.build_execute_contract_tx(
+        contract_address=vgateway_address,
+        function_name="deposit",
+        parameters=[tx_id, from_address, current_address, wbtc_amount],
+        fuel=1000000,
+    )
+
+    wallet.sign_transaction(
+        transaction, keypair_id="main", timestamp=int(time.time_ns())
+    )
+
+    result = tcp_client.send_raw_transaction(transaction.to_json())
+    transaction_hash = bytes_to_hex(transaction.hash())
+    print(f"transaction sent: {transaction_hash}, result: {result}")
+
+    # get the transaction receipt
+    print("waiting for transaction to be confirmed...")
+    while True:
+        receipt = tcp_client.get_transaction_receipt(transaction_hash)
+        if receipt["message"] != "Transaction pending in mempool":
+            break
+        print(receipt, end="\r")
+        time.sleep(1)
+
+    return receipt
+
+
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

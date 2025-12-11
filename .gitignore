@@ -1,2 +1,6 @@
 .idea
 .vscode
+
+
+
+我买了call，当call上涨的时候，我sell 几股stock，维持delta依然是0.5，但是我发现买卖这几股，根本跑不赢theta，怎么办
